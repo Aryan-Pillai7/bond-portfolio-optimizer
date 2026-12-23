@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+PERCENT_COLUMNS = {"yield", "coupon", "spread"}
+
 
 @dataclass(frozen=True)
 class GroupLimit:
@@ -78,6 +80,32 @@ def column_name(column):
     if column.startswith("krd_"):
         return f"{column.removeprefix('krd_').removesuffix('y')}-year rate sensitivity"
     return column
+
+
+def describe(limit):
+    if isinstance(limit, PositionLimit):
+        return f"no bond above {_percent(limit.high)}"
+    if isinstance(limit, Eligibility):
+        return f"buy only bonds with {limit.column} of at least {limit.low:g}"
+    weight = isinstance(limit, GroupLimit)
+    if weight:
+        show = _percent
+        subject = f"each {limit.column}" if limit.group is None else f"{limit.column} {limit.group}"
+    else:
+        show = _percent if limit.column in PERCENT_COLUMNS else "{:.4g}".format
+        subject = column_name(limit.column)
+    if limit.relative and limit.low == -limit.high:
+        return f"{subject} within {show(limit.high)} of the benchmark"
+    bounds = []
+    if limit.low > -np.inf:
+        bounds.append(f"at least {show(limit.low)}")
+    if limit.high < np.inf:
+        bounds.append(f"at most {show(limit.high)}")
+    return f"{subject} {' and '.join(bounds)}" + (" relative to the benchmark" if limit.relative else "")
+
+
+def _percent(weight):
+    return f"{weight * 100:.4g}%"
 
 
 def compile_limits(limits, df, benchmark):
