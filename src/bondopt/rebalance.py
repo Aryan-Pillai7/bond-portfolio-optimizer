@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 from .bonds import ZeroCurve
 from .diagnostics import diagnose
+from .liability import liability_limits, liability_target
 from .limits import compile_limits
 from .optimizer import InfeasibleError
 from .risk import benchmark_target, build_risk_model
@@ -151,8 +152,14 @@ class Rebalancer:
         risk = build_risk_model(df)
         limits = self.guidelines.to_limits(df)
         held = account.weights(df)
-        target = benchmark_target(df, market_value_benchmark(df), risk)
-        target_duration = float(target.benchmark @ df["duration"])
+        if self.guidelines.liabilities:
+            section = self.guidelines.liabilities
+            target, needed = liability_target(section.to_schedule(), risk, account.value(df), market.curve)
+            limits += liability_limits(needed, section.key_rate_band)
+            target_duration = float(needed.sum())
+        else:
+            target = benchmark_target(df, market_value_benchmark(df), risk)
+            target_duration = float(target.benchmark @ df["duration"])
         compiled = compile_limits(limits, df, target.benchmark)
 
         def metrics(account):

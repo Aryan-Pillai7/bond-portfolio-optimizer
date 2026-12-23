@@ -10,6 +10,7 @@ from bondopt.bonds import ZeroCurve
 from bondopt.guidelines import GuidelineError, load_guidelines, parse_guidelines
 from bondopt.liability import LiabilitySchedule, liability_target, match_liability
 from bondopt.optimizer import InfeasibleError
+from bondopt.rebalance import CashFlow, Market, PriceMove, Rebalancer
 from bondopt.trading import Account
 from bondopt.universe import CURVE, KEY_TENORS, KRD_COLUMNS
 
@@ -65,6 +66,17 @@ def test_payments_too_far_away_are_infeasible(universe, risk):
     far = LiabilitySchedule((30,), (500,))
     with pytest.raises(InfeasibleError):
         match_liability(universe, far, risk, [], Account.from_cash(universe, far.value()))
+
+
+def test_rebalancer_follows_the_liability(universe):
+    engine = Rebalancer(Market(universe), Account.from_cash(universe, 280), PENSION)
+    built = engine.handle()
+    assert built.status == "traded" and built.after.broken_limits == []
+    assert built.after.duration == pytest.approx(built.after.target_duration, abs=0.5)
+    for event in (PriceMove(rates_bp=75), CashFlow(amount_musd=-15)):
+        record = engine.handle(event)
+        assert record.status == "traded" and record.after.broken_limits == []
+        assert record.after.duration == pytest.approx(record.after.target_duration, abs=0.5)
 
 
 @pytest.mark.parametrize("years, amounts", [((), ()), ((1, 2), (5,)), ((0,), (5,)), ((3,), (-5,))])
