@@ -36,6 +36,14 @@ class Portfolio:
         return limit_report(self.limits, self.weights)
 
 
+@dataclass(frozen=True)
+class TradeTerms:
+    current: np.ndarray
+    linear: np.ndarray
+    quadratic: np.ndarray
+    aversion: float
+
+
 def optimize(df, target, risk, limits=(), solver=cp.OSQP, **solver_options):
     if not isinstance(target, Target):
         target = benchmark_target(df, target, risk)
@@ -48,7 +56,7 @@ def optimize(df, target, risk, limits=(), solver=cp.OSQP, **solver_options):
     return portfolio
 
 
-def solve(df, target, risk, compiled, floor, ceiling, invested=(1.0, 1.0),
+def solve(df, target, risk, compiled, floor, ceiling, invested=(1.0, 1.0), terms=None,
           solver=cp.OSQP, **solver_options):
     keep = np.flatnonzero(ceiling > 0)
     n = len(keep)
@@ -84,6 +92,13 @@ def solve(df, target, risk, compiled, floor, ceiling, invested=(1.0, 1.0),
 
     objective = cp.sum_squares(exposure) + cp.sum_squares(
         cp.multiply(BP * risk.specific[keep], w - target.weights[keep]))
+    if terms is not None:
+        change = x - n * terms.current[keep]
+        moved = cp.Variable(n)
+        constraints += [moved >= change, moved >= -change]
+        cost = terms.linear[keep] / n @ moved + cp.sum_squares(
+            cp.multiply(np.sqrt(terms.quadratic[keep]) / n, change))
+        objective += terms.aversion * BP * cost
 
     problem = cp.Problem(cp.Minimize(objective), constraints)
     if solver == cp.OSQP:
