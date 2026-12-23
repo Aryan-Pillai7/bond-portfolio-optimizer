@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.optimize import brentq
 
 FACE = 100.0
 
@@ -56,6 +57,16 @@ class Bond:
 
     def clean_price(self, y):
         return self.dirty_price(y) - self.accrued
+
+    def yield_from_price(self, clean_price):
+        if clean_price <= 0:
+            raise ValueError("price must be positive")
+        t, cf = self.cash_flows()
+        dirty = clean_price + self.accrued
+        try:
+            return float(brentq(lambda y: cf @ self._discount(t, y) - dirty, -0.5, 5.0, xtol=1e-13))
+        except ValueError:
+            raise ValueError(f"no yield between -50% and 500% gives a price of {clean_price}") from None
 
     def _discount(self, t, y):
         if y <= -self.freq:

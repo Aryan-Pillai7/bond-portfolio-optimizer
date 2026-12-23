@@ -2,7 +2,7 @@
 
 import pytest
 
-from bondopt.bonds import Bond
+from bondopt.bonds import Bond, ZeroCurve
 
 
 def test_price_matches_hand_calculation():
@@ -25,7 +25,22 @@ def test_part_period_cash_flows_and_accrued():
     assert b.dirty_price(0.04) - b.clean_price(0.04) == pytest.approx(1.5)
 
 
+@pytest.mark.parametrize("bond", [Bond(0.05, 10), Bond(0.0, 3), Bond(0.04, 29.3), Bond(0.03, 0.2)])
+@pytest.mark.parametrize("y", [-0.01, 0.0, 0.035, 0.12])
+def test_yield_round_trip(bond, y):
+    assert bond.yield_from_price(bond.clean_price(y)) == pytest.approx(y, abs=1e-9)
+
+
 @pytest.mark.parametrize("args", [(0.05, 0), (0.05, -1), (-0.01, 5), (5, 10), (0.05, 5, 3)])
 def test_bad_bonds_are_rejected(args):
     with pytest.raises(ValueError):
         Bond(*args)
+
+
+def test_bad_curves_and_prices_are_rejected():
+    with pytest.raises(ValueError):
+        ZeroCurve((1, 1), (0.02, 0.03))
+    with pytest.raises(ValueError):
+        ZeroCurve((1, 2), (0.02,))
+    with pytest.raises(ValueError):
+        Bond(0.05, 5).yield_from_price(0)
