@@ -1,0 +1,37 @@
+# Guidelines for a portfolio that covers future pension payments.
+name: Pension payments
+
+position:
+  max: 3%
+
+issuer:
+  each_max: 4%
+
+state:
+  each_max: 20%
+
+rating:
+  groups:
+    BBB: {max: 5%}
+
+eligibility:
+  min_amount_musd: 20
+
+trading:
+  lot_musd: 0.1
+  min_position_musd: 1
+
+liabilities:
+  key_rate_band: 0.1
+  payments:
+    - {year: 2, amount_musd: 40}
+    - {year: 4, amount_musd: 40}
+    - {year: 6, amount_musd: 40}
+    - {year: 8, amount_musd: 40}
+    - {year: 10, amount_musd: 40}
+    - {year: 12, amount_musd: 40}
+    - {year: 14, amount_musd: 35}
+    - {year: 16, amount_musd: 30}
+    - {year: 18, amount_musd: 25}
+    - {year: 20, amount_musd: 20}
+    - {year: 24, amount_musd: 15}

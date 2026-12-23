@@ -8,6 +8,7 @@ import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, model_validator
 
 from .limits import Eligibility, ExposureLimit, GroupLimit, PositionLimit
+from .liability import LiabilitySchedule
 from .trading import TradingRules
 
 
@@ -85,6 +86,20 @@ class TradingSection(_Section):
         return TradingRules(**self.model_dump(exclude_none=True))
 
 
+class LiabilityPayment(_Section):
+    year: float = Field(gt=0, le=50)
+    amount_musd: float = Field(gt=0)
+
+
+class LiabilitySection(_Section):
+    key_rate_band: float = Field(default=0.1, gt=0)
+    payments: list[LiabilityPayment] = Field(min_length=1)
+
+    def to_schedule(self):
+        return LiabilitySchedule(
+            tuple(p.year for p in self.payments), tuple(p.amount_musd for p in self.payments))
+
+
 class Guidelines(_Section):
     name: str
     duration: DurationRules | None = None
@@ -95,6 +110,15 @@ class Guidelines(_Section):
     rating: GroupRules | None = None
     eligibility: EligibilityRules | None = None
     trading: TradingSection = TradingSection()
+    liabilities: LiabilitySection | None = None
+
+    @model_validator(mode="after")
+    def _one_goal(self):
+        if self.liabilities and (self.duration or any(
+            rules and rules.band is not None for rules in (self.issuer, self.sector, self.state, self.rating)
+        )):
+            raise ValueError("bands compare with a benchmark, so they cannot be used with liabilities")
+        return self
 
     def to_limits(self, df):
         limits = []
