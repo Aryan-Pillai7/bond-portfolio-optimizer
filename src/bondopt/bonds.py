@@ -78,7 +78,21 @@ class Bond:
         pv = cf * self._discount(t, y)
         return float((t * (t + 1 / self.freq)) @ pv / pv.sum() / (1 + y / self.freq) ** 2)
 
+    def curve_price(self, curve, spread=0.0):
+        t, cf = self.cash_flows()
+        return float(cf @ np.exp(-(curve.rate(t) + spread) * t))
+
+    def key_rate_durations(self, curve, key_tenors, spread=0.0):
+        t, cf = self.cash_flows()
+        pv = cf * np.exp(-(curve.rate(t) + spread) * t)
+        return hat_weights(t, key_tenors).T @ (t * pv) / pv.sum()
+
     def _discount(self, t, y):
         if y <= -self.freq:
             raise ValueError("yield is too negative to discount")
         return (1 + y / self.freq) ** (-self.freq * t)
+
+
+def hat_weights(times, key_tenors):
+    eye = np.eye(len(key_tenors))
+    return np.column_stack([np.interp(times, key_tenors, row) for row in eye])

@@ -1,8 +1,12 @@
 # Checks bond maths against hand calculations and repricing.
 
+import numpy as np
 import pytest
 
-from bondopt.bonds import Bond, ZeroCurve
+from bondopt.bonds import Bond, ZeroCurve, hat_weights
+
+CURVE = ZeroCurve((1, 5, 10, 30), (0.025, 0.028, 0.033, 0.041))
+KEYS = (1, 2, 5, 10, 20, 30)
 
 
 def test_price_matches_hand_calculation():
@@ -44,6 +48,23 @@ def test_duration_and_convexity_match_repricing(bond):
     up, mid, down = (bond.dirty_price(y + d) for d in (h, 0, -h))
     assert bond.modified_duration(y) == pytest.approx((down - up) / (2 * h * mid), rel=1e-5)
     assert bond.convexity(y) == pytest.approx((up - 2 * mid + down) / (h**2 * mid), rel=1e-4)
+
+
+def test_key_rate_durations_match_bumping_each_key_rate():
+    bond, h, spread = Bond(0.05, 17.3), 1e-5, 0.006
+    grid = np.unique(np.concatenate([np.linspace(0.1, 30, 300), bond.cash_flows()[0], KEYS]))
+    base = CURVE.rate(grid)
+    price = lambda r: bond.curve_price(ZeroCurve(tuple(grid), tuple(r)), spread)
+    W = hat_weights(grid, KEYS)
+    bumped = [(price(base - h * w) - price(base + h * w)) / (2 * h * price(base)) for w in W.T]
+    assert bond.key_rate_durations(CURVE, KEYS, spread) == pytest.approx(bumped, abs=1e-6)
+
+
+def test_key_rate_durations_add_up_to_parallel_shift():
+    bond, h = Bond(0.04, 22.5), 1e-5
+    up, down = bond.curve_price(CURVE, h), bond.curve_price(CURVE, -h)
+    parallel = (down - up) / (2 * h * bond.curve_price(CURVE))
+    assert bond.key_rate_durations(CURVE, KEYS).sum() == pytest.approx(parallel, rel=1e-7)
 
 
 @pytest.mark.parametrize("args", [(0.05, 0), (0.05, -1), (-0.01, 5), (5, 10), (0.05, 5, 3)])
