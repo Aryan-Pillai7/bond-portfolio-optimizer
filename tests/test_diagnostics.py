@@ -5,7 +5,7 @@ import re
 import numpy as np
 import pytest
 
-from bondopt.diagnostics import diagnose
+from bondopt.diagnostics import diagnose, explain_binding
 from bondopt.limits import Eligibility, ExposureLimit, GroupLimit, PositionLimit, describe
 from bondopt.optimizer import InfeasibleError, optimize
 from test_optimizer import LIMITS
@@ -100,6 +100,39 @@ def test_advice_on_yield_is_in_percentage_points(small):
     points = float(re.fullmatch(r"lower the minimum yield by ([\d.]+) percentage points \(now 6%\)", fix).group(1))
     assert possible(df, benchmark, risk, [ExposureLimit("yield", low=0.06 - points / 100 - 1e-6), LONG])
     assert 0.06 - points / 100 == pytest.approx(df["yield"].max(), abs=1.1e-4)
+
+
+def test_shadow_prices_match_actually_loosening_the_limit(small):
+    df, benchmark, risk = small
+    cap = lambda x: [GroupLimit("rating", "AA", high=x), ExposureLimit("duration", high=0.5, relative=True)]
+    before = optimize(df, benchmark, risk, cap(0.30), eps_abs=1e-8, eps_rel=1e-8)
+    after = optimize(df, benchmark, risk, cap(0.301), eps_abs=1e-8, eps_rel=1e-8)
+    real = (before.tracking_error - after.tracking_error) * 1e4 / 0.1
+    text = explain_binding(before)[0]
+    assert text.startswith("Raising the maximum for rating AA (now 30%) by 1 percentage point")
+    assert float(re.search(r"about ([\d.]+) bp", text).group(1)) == pytest.approx(real, rel=0.05, abs=0.01)
+
+
+def test_minimum_duration_and_position_limits_are_explained(small):
+    df, benchmark, risk = small
+    text = " ".join(explain_binding(optimize(df, benchmark, risk, [ExposureLimit("duration", low=1, relative=True)])))
+    assert "Lowering the minimum for duration" in text and "by 0.1 would" in text
+    text = " ".join(explain_binding(optimize(df, benchmark, risk, [PositionLimit(0.015)])))
+    assert "Raising the most allowed in one bond" in text
+
+
+def test_only_binding_limits_are_mentioned(universe, benchmark, risk):
+    result = optimize(universe, benchmark, risk, LIMITS)
+    room = result.report().set_index("limit")["room"]
+    for line in explain_binding(result):
+        label = re.search(r"for (.+?) \(now", line)
+        if label:
+            matches = [v for k, v in room.items() if k.removesuffix(" vs benchmark") == label.group(1)]
+            assert np.min(np.abs(matches)) < 1e-4
+
+
+def test_nothing_to_explain_when_the_benchmark_is_matched(small):
+    assert "already matches" in explain_binding(optimize(*small))[0]
 
 
 @pytest.mark.parametrize("limit, words", [

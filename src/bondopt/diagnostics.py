@@ -1,4 +1,4 @@
-# Explains which limits clash.
+# Explains which limits clash and what the binding ones cost.
 
 from dataclasses import dataclass
 
@@ -114,3 +114,34 @@ def _fix(compiled, i, rows, k, sign, amount):
 
 def _up(weight):
     return f"{np.ceil(weight * 1e4 - 1e-6) / 100:g}%"
+
+
+def explain_binding(portfolio, top=10):
+    compiled, te = portfolio.limits, portfolio.tracking_error * 1e4
+    if te < 0.01:
+        return ["Nothing is holding the portfolio back: it already matches its target."]
+    found = []
+    for prices, bounds, verb, word in (
+        (portfolio.high_price, compiled.high, "Raising", "maximum"),
+        (portfolio.low_price, compiled.low, "Lowering", "minimum"),
+    ):
+        for row in np.flatnonzero(prices > 0):
+            limit = compiled.limits[compiled.owner[row]]
+            percent = not isinstance(limit, ExposureLimit) or limit.column in PERCENT_COLUMNS
+            if not isinstance(limit, ExposureLimit):
+                step, by = 0.01, "1 percentage point"
+            else:
+                step, by = (0.001, "0.1 percentage points") if percent else (0.1, "0.1")
+            gain = prices[row] * step / (2 * te)
+            label = compiled.labels[row].removesuffix(" vs benchmark")
+            now = f"{bounds[row] * 100:.4g}%" if percent else f"{bounds[row]:.2f}"
+            found.append((gain, f"{verb} the {word} for {label} (now {now}) by {by} "
+                                f"would cut tracking error by about {gain:.2f} bp."))
+    capped = compiled.eligible & (portfolio.weights.to_numpy() >= compiled.max_position - 1e-6)
+    price = portfolio.ceiling_price[capped].sum()
+    if price > 0:
+        gain = price * 0.001 / (2 * te)
+        found.append((gain, f"Raising the most allowed in one bond by 0.1 percentage points "
+                            f"would cut tracking error by about {gain:.2f} bp."))
+    found = sorted((f for f in found if f[0] >= 0.005), key=lambda f: -f[0])
+    return [text for _, text in found[:top]] or ["No limit is costing a noticeable amount of tracking error."]
