@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from bondopt.optimizer import optimize
-from bondopt.scenarios import Scenario, bond_returns, run_scenarios
+from bondopt.scenarios import HISTORICAL, STRESS, TREASURY, Scenario, bond_returns, run_scenarios
+from bondopt.universe import CURVE
 from test_optimizer import LIMITS
 
 
@@ -31,8 +32,28 @@ def test_large_moves_need_convexity_too(universe):
     assert np.abs(actual - curved).mean() < 0.15 * np.abs(actual - straight).mean()
 
 
+def test_history_is_the_difference_between_the_published_curves():
+    rises = next(s for s in HISTORICAL if "2022" in s.name)
+    assert rises.rates_bp == (421, 372, 299, 262, 254, 239)
+    assert all(len(rates) == 6 for rates in TREASURY.values())
+    assert rises.curve().rates[0] == pytest.approx(CURVE.rates[0] + 0.0421)
+
+
+def test_portfolio_stays_close_to_the_benchmark_when_rates_move(results):
+    rate_moves = results.drop(index="Credit scare")
+    assert rate_moves["benchmark_pct"].abs().max() > 15
+    assert rate_moves["difference_pct"].abs().max() < 0.10
+
+
 def test_holding_less_bbb_helps_in_a_credit_scare(results):
     assert results.loc["Credit scare", "difference_pct"] > 0
+
+
+def test_direction_of_each_scenario(results):
+    returns = results["benchmark_pct"]
+    assert returns["Rates up 1%"] < 0 < returns["Rates down 1%"]
+    assert returns["Taper tantrum, May-Sep 2013"] < 0 < returns["Covid rally, Feb-Mar 2020"]
+    assert len(results) == len(HISTORICAL) + len(STRESS)
 
 
 def test_bad_scenario_is_rejected():
