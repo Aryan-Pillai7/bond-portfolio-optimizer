@@ -1,0 +1,125 @@
+# Reads investment guidelines from YAML and turns them into limits.
+
+import difflib
+from typing import Annotated
+
+import yaml
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, model_validator
+
+from .limits import Eligibility, ExposureLimit, GroupLimit, PositionLimit
+
+
+class GuidelineError(ValueError):
+    pass
+
+
+def _weight(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError("write a weight such as 5%")
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            number = float(text.removesuffix("%"))
+        except ValueError:
+            raise ValueError(f"'{value}' is not a weight: write one such as 5%") from None
+        value = number / 100 if text.endswith("%") else number
+    if not 0 <= value <= 1:
+        raise ValueError(f"{value:g} is outside 0% to 100%: write 5% or 0.05")
+    return float(value)
+
+
+Weight = Annotated[float, BeforeValidator(_weight)]
+
+
+class _Section(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class MinMax(_Section):
+    min: Weight | None = None
+    max: Weight | None = None
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.min is None and self.max is None:
+            raise ValueError("give a min, a max or both")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError(f"min {self.min:.4g} is above max {self.max:.4g}")
+        return self
+
+
+class GroupRules(_Section):
+    each_max: Weight | None = None
+    band: Weight | None = None
+    groups: dict[str, MinMax] = {}
+
+
+class DurationRules(_Section):
+    band: float = Field(ge=0)
+
+
+class PositionRules(_Section):
+    max: Weight
+
+
+class EligibilityRules(_Section):
+    min_amount_musd: float = Field(ge=0)
+
+
+class Guidelines(_Section):
+    name: str
+    duration: DurationRules | None = None
+    position: PositionRules | None = None
+    issuer: GroupRules | None = None
+    sector: GroupRules | None = None
+    state: GroupRules | None = None
+    rating: GroupRules | None = None
+    eligibility: EligibilityRules | None = None
+
+    def to_limits(self, df):
+        limits = []
+        if self.duration:
+            limits.append(ExposureLimit("duration", -self.duration.band, self.duration.band, relative=True))
+        if self.position:
+            limits.append(PositionLimit(self.position.max))
+        if self.eligibility:
+            limits.append(Eligibility("amount_musd", self.eligibility.min_amount_musd))
+        for column in ("issuer", "sector", "state", "rating"):
+            rules = getattr(self, column)
+            if rules is None:
+                continue
+            if rules.band is not None:
+                limits.append(GroupLimit(column, low=-rules.band, high=rules.band, relative=True))
+            if rules.each_max is not None:
+                limits.append(GroupLimit(column, high=rules.each_max))
+            known = sorted(df[column].unique())
+            for group, rule in rules.groups.items():
+                if group not in known:
+                    close = difflib.get_close_matches(group, known, n=1)
+                    hint = f" Did you mean '{close[0]}'?" if close else ""
+                    raise GuidelineError(f"{column} > groups > {group}: no bonds have this {column}.{hint}")
+                low = {} if rule.min is None else {"low": rule.min}
+                high = {} if rule.max is None else {"high": rule.max}
+                limits.append(GroupLimit(column, group, **low, **high))
+        return limits
+
+
+def parse_guidelines(text):
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise GuidelineError(f"not valid YAML: {error}") from None
+    if not isinstance(data, dict):
+        raise GuidelineError("expected sections such as 'duration:' and 'sector:'")
+    try:
+        return Guidelines.model_validate(data)
+    except ValidationError as error:
+        raise GuidelineError("; ".join(_explain(e) for e in error.errors())) from None
+
+
+def _explain(error):
+    where = " > ".join(str(part) for part in error["loc"])
+    if error["type"] == "extra_forbidden":
+        return f"{where}: unknown setting"
+    message = error["msg"].removeprefix("Value error, ")
+    return f"{where}: {message}" if where else message

@@ -13,6 +13,8 @@ dependencies = [
     "numpy>=2.0",
     "scipy>=1.15",
     "pandas>=2.2",
+    "pydantic>=2.10",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
