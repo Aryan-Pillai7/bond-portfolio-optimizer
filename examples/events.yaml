@@ -1,0 +1,5 @@
+# Events for rebalance_events.py, in order.
+- {kind: cash_flow, amount_musd: 20}
+- {kind: rating_change, issuer: ISS0023, rating: BBB}
+- {kind: price_move, rates_bp: 50, spreads_bp: {BBB: 40}}
+- {kind: cash_flow, amount_musd: -30}
