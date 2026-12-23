@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 
@@ -57,6 +58,21 @@ class CompiledLimits:
         held = np.zeros(len(self.eligible)) if current is None else np.asarray(current, dtype=float)
         return np.where(self.eligible, self.max_position, np.minimum(self.max_position, held))
 
+    def breaches(self, weights, tol=1e-6, current=None, cash=0.0):
+        w = np.asarray(weights, dtype=float)
+        value = self.A @ w
+        over = np.maximum(self.low - value, value - self.high)
+        out = {self.labels[i]: float(over[i]) for i in np.flatnonzero(over > tol * self.size)}
+        for name, excess in (
+            ("position limit", (w - self.max_position).max()),
+            ("eligibility", (w - self.ceiling(current))[~self.eligible].max(initial=0.0)),
+            ("no short positions", -w.min()),
+            ("fully invested", abs(w.sum() + cash - 1)),
+        ):
+            if excess > tol:
+                out[name] = float(excess)
+        return out
+
 
 def column_name(column):
     if column.startswith("krd_"):
@@ -107,3 +123,11 @@ def compile_limits(limits, df, benchmark):
     return CompiledLimits(
         limits, labels, np.array(owner, dtype=int), A, np.array(low), np.array(high), max_position,
         allowed_by, np.logical_and.reduce(list(allowed_by.values()) or [np.ones(len(df), dtype=bool)]))
+
+
+def limit_report(compiled, weights):
+    value = compiled.A @ np.asarray(weights)
+    return pd.DataFrame({
+        "limit": compiled.labels, "value": value, "low": compiled.low, "high": compiled.high,
+        "room": np.minimum(value - compiled.low, compiled.high - value),
+    })
