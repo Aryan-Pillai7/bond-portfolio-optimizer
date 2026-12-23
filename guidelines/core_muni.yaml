@@ -1,0 +1,28 @@
+# Guidelines for a municipal portfolio that tracks the benchmark.
+name: Core municipal
+
+duration:
+  band: 0.25
+
+position:
+  max: 2%
+
+issuer:
+  each_max: 2%
+
+sector:
+  band: 5%
+  groups:
+    Healthcare: {max: 10%}
+
+state:
+  each_max: 15%
+  groups:
+    IL: {max: 5%}
+
+rating:
+  groups:
+    BBB: {max: 5%}
+
+eligibility:
+  min_amount_musd: 20

@@ -1,6 +1,7 @@
 # Reads investment guidelines from YAML and turns them into limits.
 
 import difflib
+from pathlib import Path
 from typing import Annotated
 
 import yaml
@@ -104,9 +105,17 @@ class Guidelines(_Section):
         return limits
 
 
+def load_guidelines(path):
+    path = Path(path)
+    try:
+        return parse_guidelines(path.read_text(encoding="utf-8"))
+    except GuidelineError as error:
+        raise GuidelineError(f"{path.name}: {error}") from None
+
+
 def parse_guidelines(text):
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, Loader=_StrictLoader)
     except yaml.YAMLError as error:
         raise GuidelineError(f"not valid YAML: {error}") from None
     if not isinstance(data, dict):
@@ -123,3 +132,27 @@ def _explain(error):
         return f"{where}: unknown setting"
     message = error["msg"].removeprefix("Value error, ")
     return f"{where}: {message}" if where else message
+
+
+class _StrictLoader(yaml.SafeLoader):
+    pass
+
+
+def _no_duplicates(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"'{key}' appears twice", key_node.start_mark)
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+def _construct_mapping(loader, node):
+    data = {}
+    yield data
+    data.update(_no_duplicates(loader, node))
+
+
+_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
