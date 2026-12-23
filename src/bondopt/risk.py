@@ -28,6 +28,7 @@ class RiskModel:
     loadings: sp.csr_array
     specific: np.ndarray
     blocks: dict[str, slice]
+    rate_root: np.ndarray
 
     def tracking_error(self, active):
         return float(np.sqrt(sum(self.variance_by_block(active).values())))
@@ -92,7 +93,7 @@ def build_risk_model(df, config=RiskConfig()):
         blocks[name] = slice(start, start + parts[name].shape[1])
         start = blocks[name].stop
     loadings = sp.csr_array(sp.hstack([parts[b] for b in BLOCKS]))
-    return RiskModel(loadings, duration * config.specific_vol, blocks)
+    return RiskModel(loadings, duration * config.specific_vol, blocks, rate_root)
 
 
 def _one_hot(labels, values):
