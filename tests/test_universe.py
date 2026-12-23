@@ -4,7 +4,9 @@ import pandas as pd
 import pytest
 
 from bondopt.bonds import Bond
-from bondopt.universe import CURVE, KRD_COLUMNS, RATING_MIX, SECTOR_MIX, STATE_MIX, generate_universe
+from bondopt.universe import (
+    CURVE, KRD_COLUMNS, RATING_MIX, SECTOR_MIX, STATE_MIX, generate_universe, price_universe,
+)
 
 
 def test_same_seed_same_universe():
@@ -44,6 +46,13 @@ def test_table_agrees_with_bond_maths(universe):
         assert bond.dirty_price(row["yield"]) == pytest.approx(row["dirty_price"])
         assert bond.curve_price(CURVE, row["spread"]) == pytest.approx(row["dirty_price"])
         assert row[list(KRD_COLUMNS)].sum() == pytest.approx(row["duration"])
+
+
+def test_repricing_is_repeatable_and_reacts_to_spread(small):
+    df = small[0]
+    pd.testing.assert_frame_equal(price_universe(df), df)
+    wider = price_universe(df.assign(spread=df["spread"] + 0.01))
+    assert (wider["dirty_price"] < df["dirty_price"]).all()
 
 
 def test_benchmark_is_market_value_weighted(universe, benchmark):
