@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+FACE = 100.0
+
 
 @dataclass(frozen=True)
 class ZeroCurve:
@@ -18,3 +20,44 @@ class ZeroCurve:
 
     def rate(self, t):
         return np.interp(t, self.tenors, self.rates)
+
+
+@dataclass(frozen=True)
+class Bond:
+    coupon: float
+    maturity: float
+    freq: int = 2
+
+    def __post_init__(self):
+        if self.maturity <= 0:
+            raise ValueError("maturity must be positive")
+        if self.coupon < 0:
+            raise ValueError("coupon cannot be negative")
+        if self.coupon >= 1:
+            raise ValueError("coupon is a decimal: write 5% as 0.05")
+        if self.freq not in (1, 2, 4, 12):
+            raise ValueError("freq must be 1, 2, 4 or 12")
+
+    def cash_flows(self):
+        n = int(np.ceil(self.maturity * self.freq - 1e-9))
+        times = self.maturity - np.arange(n - 1, -1, -1) / self.freq
+        amounts = np.full(n, FACE * self.coupon / self.freq)
+        amounts[-1] += FACE
+        return times, amounts
+
+    @property
+    def accrued(self):
+        first = self.cash_flows()[0][0]
+        return FACE * self.coupon * (1 / self.freq - first)
+
+    def dirty_price(self, y):
+        t, cf = self.cash_flows()
+        return float(cf @ self._discount(t, y))
+
+    def clean_price(self, y):
+        return self.dirty_price(y) - self.accrued
+
+    def _discount(self, t, y):
+        if y <= -self.freq:
+            raise ValueError("yield is too negative to discount")
+        return (1 + y / self.freq) ** (-self.freq * t)
