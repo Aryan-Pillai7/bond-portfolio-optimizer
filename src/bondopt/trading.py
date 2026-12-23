@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 import numpy as np
+import pandas as pd
 
 
 @dataclass(frozen=True)
@@ -30,3 +31,27 @@ class TradingRules:
         value = par * df["dirty_price"].to_numpy() / 100
         rate = df["rating"].map(self.half_spread).to_numpy(dtype=float) + self.impact * par / df["amount_musd"].to_numpy()
         return value * rate
+
+
+@dataclass(frozen=True)
+class Account:
+    par: pd.Series
+    cash: float
+
+    @classmethod
+    def from_cash(cls, df, cash):
+        return cls(pd.Series(0.0, index=df.index, name="par"), float(cash))
+
+    def value(self, df):
+        return float(self.par @ df["dirty_price"] / 100 + self.cash)
+
+    def weights(self, df):
+        return (self.par * df["dirty_price"] / 100 / self.value(df)).rename("weight")
+
+    def check(self, df):
+        if not self.par.index.equals(df.index):
+            raise ValueError("the account and the bond table list different bonds")
+        if not np.isfinite(self.par).all() or (self.par < 0).any() or not np.isfinite(self.cash):
+            raise ValueError("holdings must be finite and not negative")
+        if self.value(df) <= 0:
+            raise ValueError("the account has no money in it")
