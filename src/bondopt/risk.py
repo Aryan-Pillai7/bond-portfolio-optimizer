@@ -1,4 +1,4 @@
-# Factor risk model: how bond returns move together.
+# Factor risk model: how bond returns move together, and how far a portfolio is from its target.
 
 from dataclasses import dataclass, field
 
@@ -32,6 +32,12 @@ class RiskModel:
     def tracking_error(self, active):
         return float(np.sqrt(sum(self.variance_by_block(active).values())))
 
+    def distance(self, weights, target):
+        w = np.asarray(weights, dtype=float)
+        exposure = self.loadings.T @ w - target.exposure
+        own = self.specific * (w - target.weights)
+        return float(np.sqrt(exposure @ exposure + own @ own))
+
     def variance_by_block(self, active):
         a = np.asarray(active, dtype=float)
         exposure = self.loadings.T @ a
@@ -41,6 +47,20 @@ class RiskModel:
 
     def covariance(self):
         return (self.loadings @ self.loadings.T).toarray() + np.diag(self.specific**2)
+
+
+@dataclass(frozen=True)
+class Target:
+    exposure: np.ndarray
+    weights: np.ndarray
+    benchmark: pd.Series | None = None
+
+
+def benchmark_target(df, benchmark, risk):
+    b = benchmark.reindex(df.index).to_numpy(dtype=float)
+    if len(benchmark) != len(df) or np.isnan(b).any() or abs(b.sum() - 1) > 1e-6:
+        raise ValueError("the benchmark must cover every bond and sum to 1")
+    return Target(risk.loadings.T @ b, b, benchmark)
 
 
 def build_risk_model(df, config=RiskConfig()):
