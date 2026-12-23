@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "cvxpy>=1.7",
     "osqp>=1.0",
+    "highspy>=1.11",
     "numpy>=2.0",
     "scipy>=1.15",
     "pandas>=2.2",

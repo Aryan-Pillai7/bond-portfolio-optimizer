@@ -2,8 +2,13 @@
 
 from dataclasses import dataclass, field
 
+import cvxpy as cp
 import numpy as np
 import pandas as pd
+
+from .optimizer import BP, InfeasibleError
+
+MARGIN = 1e-5
 
 
 @dataclass(frozen=True)
@@ -55,3 +60,52 @@ class Account:
             raise ValueError("holdings must be finite and not negative")
         if self.value(df) <= 0:
             raise ValueError("the account has no money in it")
+
+
+def _round_to_lots(wanted, held, unit, floor, ceiling, chosen, risk, compiled, invested, rules):
+    lot = rules.lot_musd
+    par = np.where(chosen, wanted, 0.0)
+    whole = np.abs(held / lot - np.round(held / lot)) < 1e-6
+    big_enough = held >= rules.min_position_musd - 1e-9
+    margin = np.minimum(MARGIN * compiled.size, (compiled.high - compiled.low) / 4)
+    margin_high = np.where(compiled.high > margin, margin, 0) if len(margin) else margin
+    allowed = held * unit <= ceiling + 1e-9
+    settled = chosen & whole & big_enough & allowed & (np.abs(wanted - held) < lot / 2)
+
+    nothing = np.zeros_like(settled)
+    for frozen, reach in ((settled, 1), (nothing, 1), (nothing, 5), (nothing, 25)):
+        free = np.flatnonzero(chosen & ~frozen)
+        base = np.where(frozen, held, 0.0)
+        if not len(free):
+            if compiled.breaches(base * unit, 1e-6, held * unit, cash=1 - float(base @ unit)):
+                continue
+            return base
+        near = np.floor(wanted[free] / lot + 1e-6)
+        fewest = np.maximum(round(rules.min_position_musd / lot), np.ceil(floor[free] / (lot * unit[free]) - 1e-6))
+        most = np.floor(ceiling[free] / (lot * unit[free]) + 1e-6)
+        if (fewest > most).any():
+            raise InfeasibleError("a position cannot be both within its limit and a whole number of lots")
+        lots = cp.Variable(len(free), integer=True)
+        w = cp.multiply(lot * unit[free], lots)
+        fixed = base * unit
+        gap = BP * (risk.loadings[free].T @ w + risk.loadings.T @ (fixed - par * unit))
+        own = BP * cp.multiply(risk.specific[free], w - par[free] * unit[free])
+        A = compiled.A[:, free]
+        done = compiled.A @ fixed
+        constraints = [
+            lots >= np.clip(near - reach, fewest, most), lots <= np.clip(near + 1 + reach, fewest, most),
+            cp.sum(w) + fixed.sum() >= invested[0], cp.sum(w) + fixed.sum() <= invested[1],
+        ]
+        high = np.flatnonzero(np.isfinite(compiled.high))
+        low = np.flatnonzero(np.isfinite(compiled.low))
+        if len(high):
+            constraints.append(A[high] @ w <= compiled.high[high] - done[high] - margin_high[high])
+        if len(low):
+            constraints.append(A[low] @ w >= compiled.low[low] - done[low] + margin[low])
+        problem = cp.Problem(cp.Minimize(cp.norm1(gap) + cp.norm1(own)), constraints)
+        problem.solve(solver=cp.HIGHS, mip_abs_gap=1.0, mip_rel_gap=0.3, time_limit=60.0, random_seed=1)
+        if lots.value is not None:
+            out = base.copy()
+            out[free] = np.round(lots.value) * lot
+            return out
+    raise InfeasibleError("the limits can be met, but not with whole lots")
