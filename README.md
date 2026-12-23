@@ -177,9 +177,3 @@ pytest
 
 The tests compare results with hand calculations, full repricing and a second solver. They also throw random markets, rules and events at the whole system, and check that no trade breaks a limit. Every push runs them on Python 3.11 and 3.13, runs the examples and builds the package.
 
-## Limitations
-
-- Bonds are treated as bullets. Call options, common in long municipals, are not modelled.
-- Historical scenarios apply Treasury par-yield changes to synthetic bonds as if they were zero-rate changes, with spreads unchanged. They are not a backtest.
-- Volatilities and correlations are assumed, not estimated.
-- Taxes and settlement timing are ignored.
