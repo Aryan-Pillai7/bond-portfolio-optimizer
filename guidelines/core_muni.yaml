@@ -26,3 +26,9 @@ rating:
 
 eligibility:
   min_amount_musd: 20
+
+trading:
+  lot_musd: 0.1
+  min_position_musd: 1
+  max_issue_share: 20%
+  cost_aversion: 5

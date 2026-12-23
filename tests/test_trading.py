@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from bondopt.guidelines import GuidelineError, parse_guidelines
 from bondopt.limits import ExposureLimit, GroupLimit, PositionLimit
 from bondopt.optimizer import InfeasibleError
 from bondopt.trading import Account, TradingRules, plan_trades
@@ -138,6 +139,15 @@ def test_bad_accounts_are_rejected(small):
                     Account(good.par.iloc[1:], 100)):
         with pytest.raises(ValueError):
             plan_trades(df, benchmark, risk, [], account)
+
+
+def test_trading_rules_come_from_yaml():
+    text = "name: T\ntrading: {lot_musd: 0.5, min_position_musd: 2, max_issue_share: 10%}"
+    rules = parse_guidelines(text).trading.to_rules()
+    assert (rules.lot_musd, rules.min_position_musd, rules.max_issue_share) == (0.5, 2, 0.10)
+    assert parse_guidelines("name: T").trading.to_rules() == TradingRules()
+    with pytest.raises(GuidelineError, match="whole number of lots"):
+        parse_guidelines("name: T\ntrading: {lot_musd: 0.3, min_position_musd: 1}")
 
 
 def test_limits_in_years_hold_as_tightly_as_limits_in_percent(universe, benchmark, risk):

@@ -8,6 +8,7 @@ import yaml
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, model_validator
 
 from .limits import Eligibility, ExposureLimit, GroupLimit, PositionLimit
+from .trading import TradingRules
 
 
 class GuidelineError(ValueError):
@@ -67,6 +68,23 @@ class EligibilityRules(_Section):
     min_amount_musd: float = Field(ge=0)
 
 
+class TradingSection(_Section):
+    lot_musd: float | None = Field(default=None, gt=0)
+    min_position_musd: float | None = Field(default=None, gt=0)
+    max_issue_share: Weight | None = None
+    min_cash: Weight | None = None
+    max_cash: Weight | None = None
+    cost_aversion: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _check(self):
+        self.to_rules()
+        return self
+
+    def to_rules(self):
+        return TradingRules(**self.model_dump(exclude_none=True))
+
+
 class Guidelines(_Section):
     name: str
     duration: DurationRules | None = None
@@ -76,6 +94,7 @@ class Guidelines(_Section):
     state: GroupRules | None = None
     rating: GroupRules | None = None
     eligibility: EligibilityRules | None = None
+    trading: TradingSection = TradingSection()
 
     def to_limits(self, df):
         limits = []
