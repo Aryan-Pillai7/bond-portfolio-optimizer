@@ -1,0 +1,15 @@
+# Deliberately impossible guidelines, to show how conflicts are explained.
+name: Rules that clash
+
+duration:
+  band: 0.25
+
+state:
+  each_max: 15%
+  groups:
+    CA: {min: 20%}
+
+rating:
+  groups:
+    AAA: {min: 60%}
+    AA: {min: 55%}

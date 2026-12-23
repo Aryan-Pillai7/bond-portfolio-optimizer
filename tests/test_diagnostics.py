@@ -1,9 +1,105 @@
 # Checks that conflicts are real and minimal, and that shadow prices are right.
 
+import re
 
+import numpy as np
 import pytest
 
-from bondopt.limits import ExposureLimit, GroupLimit, PositionLimit, describe
+from bondopt.diagnostics import diagnose
+from bondopt.limits import Eligibility, ExposureLimit, GroupLimit, PositionLimit, describe
+from bondopt.optimizer import InfeasibleError, optimize
+from test_optimizer import LIMITS
+
+AAA = GroupLimit("rating", "AAA", low=0.6)
+AA = GroupLimit("rating", "AA", low=0.6)
+LONG = GroupLimit("sector", "Housing", high=0.05)
+
+
+def possible(df, benchmark, risk, limits):
+    try:
+        optimize(df, benchmark, risk, limits)
+        return True
+    except InfeasibleError:
+        return False
+
+
+def test_names_exactly_the_two_rules_that_clash(universe, benchmark):
+    result = diagnose(universe, [*LIMITS, AAA, AA], benchmark)
+    assert result.conflicts == [["rating AAA at least 60%", "rating AA at least 60%"]]
+
+
+def test_agrees_with_the_optimizer_on_random_rules(small):
+    df, benchmark, risk = small
+    rng = np.random.default_rng(4)
+    clashes = 0
+    for _ in range(40):
+        pool = [
+            PositionLimit(rng.uniform(0.013, 0.06)),
+            ExposureLimit("duration", high=rng.uniform(2, 8)),
+            ExposureLimit("yield", low=rng.uniform(0.03, 0.045)),
+            GroupLimit("rating", "AAA", low=rng.uniform(0.1, 0.6)),
+            GroupLimit("rating", "AA", low=rng.uniform(0.1, 0.6)),
+            GroupLimit("state", high=rng.uniform(0.06, 0.2)),
+            GroupLimit("sector", low=-0.05, high=0.05, relative=True),
+            Eligibility("amount_musd", rng.uniform(5, 40)),
+        ]
+        limits = [pool[i] for i in rng.permutation(len(pool))[:5]]
+        result = diagnose(df, limits, benchmark)
+        assert result.feasible == possible(df, benchmark, risk, limits)
+        if result.feasible:
+            continue
+        clashes += 1
+        by_name = {describe(limit): limit for limit in limits}
+        for names in result.conflicts:
+            guilty = [by_name[name] for name in names]
+            assert not possible(df, benchmark, risk, guilty)
+            for left_out in guilty:
+                assert possible(df, benchmark, risk, [g for g in guilty if g is not left_out])
+    assert 10 <= clashes <= 35
+
+
+def test_a_rule_that_is_impossible_alone(small):
+    df, benchmark, _ = small
+    result = diagnose(df, [LONG, GroupLimit("rating", high=0.2)], benchmark)
+    assert result.conflicts == [["each rating at most 20%"]]
+    assert "This rule cannot be met" in str(result)
+
+
+def test_two_separate_conflicts_are_both_found(small):
+    df, benchmark, _ = small
+    result = diagnose(df, [AAA, AA, GroupLimit("sector", high=0.1), LONG], benchmark)
+    assert sorted(result.conflicts) == [["each sector at most 10%"], ["rating AAA at least 60%", "rating AA at least 60%"]]
+
+
+def test_eligibility_can_be_the_culprit(small):
+    df, benchmark, _ = small
+    result = diagnose(df, [Eligibility("amount_musd", 1e6), LONG], benchmark)
+    assert result.conflicts == [["buy only bonds with amount_musd of at least 1e+06"]]
+
+
+def test_possible_rules_get_a_clean_bill(universe, benchmark):
+    result = diagnose(universe, LIMITS, benchmark)
+    assert result.feasible and result.conflicts == [] and result.fixes == []
+    assert str(result) == "These rules can all be met."
+
+
+def test_following_the_advice_works(small):
+    df, benchmark, risk = small
+    fix = diagnose(df, [AAA, AA], benchmark).fixes
+    assert len(fix) == 1
+    group, new, old = re.fullmatch(r"lower the minimum for rating (\w+) to ([\d.]+)% \(now (\d+)%\)", fix[0]).groups()
+    assert (float(new), old) == (40.0, "60")
+    changed = {"AAA": 0.6, "AA": 0.6} | {group: float(new) / 100}
+    assert possible(df, benchmark, risk, [GroupLimit("rating", g, low=v) for g, v in changed.items()])
+
+
+def test_advice_on_yield_is_in_percentage_points(small):
+    df, benchmark, risk = small
+    limits = [ExposureLimit("yield", low=0.06), LONG]
+    fix = diagnose(df, limits, benchmark).fixes[0]
+    points = float(re.fullmatch(r"lower the minimum yield by ([\d.]+) percentage points \(now 6%\)", fix).group(1))
+    assert possible(df, benchmark, risk, [ExposureLimit("yield", low=0.06 - points / 100 - 1e-6), LONG])
+    assert 0.06 - points / 100 == pytest.approx(df["yield"].max(), abs=1.1e-4)
 
 
 @pytest.mark.parametrize("limit, words", [
