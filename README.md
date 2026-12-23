@@ -183,7 +183,3 @@ The tests compare results with hand calculations, full repricing and a second so
 - Historical scenarios apply Treasury par-yield changes to synthetic bonds as if they were zero-rate changes, with spreads unchanged. They are not a backtest.
 - Volatilities and correlations are assumed, not estimated.
 - Taxes and settlement timing are ignored.
-
-## Author
-
-**Aryan Pillai** · [GitHub](https://github.com/Aryan-Pillai7) · [LinkedIn](https://www.linkedin.com/in/aryan-pillai-941a43294)
