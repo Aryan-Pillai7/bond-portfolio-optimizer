@@ -2,12 +2,35 @@
 
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from bondopt.rebalance import CashFlow, EventError, PriceMove, RatingChange, load_events
+from bondopt.rebalance import CashFlow, EventError, Market, PriceMove, RatingChange, load_events
+from bondopt.universe import RATING_SPREAD
 
 ROOT = Path(__file__).parents[1]
+
+
+def test_rating_change_moves_only_that_issuer(universe):
+    issuer = universe.loc[universe["rating"] == "AA", "issuer"].iloc[0]
+    after = Market(universe).after(RatingChange(issuer=issuer, rating="BBB")).bonds
+    own = universe["issuer"] == issuer
+    pd.testing.assert_frame_equal(after[~own], universe[~own])
+    assert (after.loc[own, "rating"] == "BBB").all()
+    assert (after.loc[own, "dirty_price"] < universe.loc[own, "dirty_price"]).all()
+    widened = after.loc[own, "spread"] - universe.loc[own, "spread"]
+    assert np.allclose(widened, RATING_SPREAD["BBB"] - RATING_SPREAD["AA"])
+
+
+def test_price_move_matches_duration(universe):
+    after = Market(universe).after(PriceMove(rates_bp=1)).bonds
+    change = after["dirty_price"] / universe["dirty_price"] - 1
+    assert np.allclose(change, -universe["duration"] * 1e-4, rtol=0.01)
+    wider = Market(universe).after(PriceMove(spreads_bp={"BBB": 50})).bonds
+    fell = wider["dirty_price"] < universe["dirty_price"]
+    assert (fell == (universe["rating"] == "BBB")).all()
 
 
 @pytest.mark.parametrize("build", [
