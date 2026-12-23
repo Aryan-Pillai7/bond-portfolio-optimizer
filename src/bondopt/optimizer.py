@@ -27,6 +27,9 @@ class Portfolio:
     tracking_error: float
     limits: CompiledLimits
     solve_seconds: float
+    low_price: np.ndarray
+    high_price: np.ndarray
+    ceiling_price: np.ndarray
 
     @property
     def holdings(self):
@@ -71,9 +74,10 @@ def solve(df, target, risk, compiled, floor, ceiling, invested=(1.0, 1.0), terms
     x = cp.Variable(n)
     w = x / n
     exposure = cp.Variable(len(target.exposure))
+    at_most = x <= n * ceiling[keep]
     constraints = [
         x >= n * floor[keep],
-        x <= n * ceiling[keep],
+        at_most,
         exposure == BP * (risk.loadings[keep].T @ w - target.exposure),
     ]
     if invested[0] == invested[1]:
@@ -121,8 +125,17 @@ def solve(df, target, risk, compiled, floor, ceiling, invested=(1.0, 1.0), terms
     if invested[0] == invested[1]:
         weights *= invested[0] / weights.sum()
 
+    def prices(constraint, rows, count, scale):
+        out = np.zeros(count)
+        if constraint is not None:
+            out[rows] = np.maximum(constraint.dual_value, 0) * scale
+        return out
+
     return Portfolio(
         pd.Series(weights, index=df.index, name="weight"), risk.distance(weights, target), compiled, seconds,
+        low_price=prices(above, low, len(compiled.low), 1 / size[low]),
+        high_price=prices(below, high, len(compiled.high), 1 / size[high]),
+        ceiling_price=prices(at_most, keep, len(df), n),
     )
 
 
