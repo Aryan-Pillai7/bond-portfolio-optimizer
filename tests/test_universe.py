@@ -46,6 +46,13 @@ def test_table_agrees_with_bond_maths(universe):
         assert row[list(KRD_COLUMNS)].sum() == pytest.approx(row["duration"])
 
 
+def test_benchmark_is_market_value_weighted(universe, benchmark):
+    assert benchmark.sum() == pytest.approx(1)
+    a, b = universe.iloc[0], universe.iloc[1]
+    expected = a["amount_musd"] * a["dirty_price"] / (b["amount_musd"] * b["dirty_price"])
+    assert benchmark.iloc[0] / benchmark.iloc[1] == pytest.approx(expected)
+
+
 def test_impossible_sizes_are_rejected():
     with pytest.raises(ValueError):
         generate_universe(10, 20)

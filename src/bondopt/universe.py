@@ -70,6 +70,11 @@ def price_universe(df, curve=CURVE):
     )
 
 
+def market_value_benchmark(df):
+    value = df["amount_musd"] * df["dirty_price"]
+    return (value / value.sum()).rename("benchmark")
+
+
 def _draw(rng, mix, n):
     p = np.array(list(mix.values()))
     p = p / p.sum()
