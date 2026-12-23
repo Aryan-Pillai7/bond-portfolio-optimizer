@@ -11,6 +11,7 @@ from bondopt.guidelines import GuidelineError, load_guidelines, parse_guidelines
 from bondopt.liability import LiabilitySchedule, liability_target, match_liability
 from bondopt.optimizer import InfeasibleError
 from bondopt.rebalance import CashFlow, Market, PriceMove, Rebalancer
+from bondopt.scenarios import run_liability_scenarios
 from bondopt.trading import Account
 from bondopt.universe import CURVE, KEY_TENORS, KRD_COLUMNS
 
@@ -54,6 +55,21 @@ def test_other_limits_still_hold(universe, matched):
     assert w.groupby(universe["issuer"]).sum().max() <= 0.04 + 1e-5
     assert w[universe["rating"] == "BBB"].sum() <= 0.05 + 1e-5
     assert matched.account.cash >= 0
+
+
+def test_surplus_barely_moves_when_rates_do(universe, matched):
+    results = run_liability_scenarios(universe, matched.account, SCHEDULE).set_index("scenario")
+    big = results[results["liability_musd"].abs() > 15].drop(index="Credit scare", errors="ignore")
+    assert len(big) >= 5
+    assert (big["surplus_musd"].abs() < 0.04 * big["liability_musd"].abs()).all()
+
+
+def test_matching_beats_tracking_the_market(universe, benchmark, matched):
+    value = matched.account.value(universe)
+    market = Account(benchmark * value / universe["dirty_price"] * 100, 0.0)
+    ours = run_liability_scenarios(universe, matched.account, SCHEDULE)["surplus_musd"].iloc[:7].abs().sum()
+    theirs = run_liability_scenarios(universe, market, SCHEDULE)["surplus_musd"].iloc[:7].abs().sum()
+    assert ours < 0.5 * theirs
 
 
 def test_more_assets_need_less_duration(universe, risk):

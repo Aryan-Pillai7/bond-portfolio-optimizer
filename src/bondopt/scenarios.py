@@ -65,3 +65,14 @@ def run_scenarios(df, weights, benchmark, scenarios=(*HISTORICAL, *STRESS), curv
         mine, theirs = float(weights @ r) * 100, float(benchmark @ r) * 100
         rows.append((s.name, mine, theirs, mine - theirs))
     return pd.DataFrame(rows, columns=["scenario", "portfolio_pct", "benchmark_pct", "difference_pct"])
+
+
+def run_liability_scenarios(df, account, schedule, scenarios=(*HISTORICAL, *STRESS), curve=CURVE):
+    assets = account.par * df["dirty_price"] / 100
+    owed = schedule.value(curve)
+    rows = []
+    for s in scenarios:
+        gain = float(assets @ bond_returns(df, s, curve))
+        more_owed = schedule.value(s.curve(curve)) - owed
+        rows.append((s.name, gain, more_owed, gain - more_owed))
+    return pd.DataFrame(rows, columns=["scenario", "assets_musd", "liability_musd", "surplus_musd"])
