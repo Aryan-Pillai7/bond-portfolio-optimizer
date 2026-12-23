@@ -68,6 +68,16 @@ class Bond:
         except ValueError:
             raise ValueError(f"no yield between -50% and 500% gives a price of {clean_price}") from None
 
+    def modified_duration(self, y):
+        t, cf = self.cash_flows()
+        pv = cf * self._discount(t, y)
+        return float((t @ pv) / pv.sum() / (1 + y / self.freq))
+
+    def convexity(self, y):
+        t, cf = self.cash_flows()
+        pv = cf * self._discount(t, y)
+        return float((t * (t + 1 / self.freq)) @ pv / pv.sum() / (1 + y / self.freq) ** 2)
+
     def _discount(self, t, y):
         if y <= -self.freq:
             raise ValueError("yield is too negative to discount")
